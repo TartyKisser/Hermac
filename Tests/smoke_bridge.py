@@ -65,11 +65,19 @@ def main():
             result = rpc("session.list", scope=scope, limit=200)
             assert result["scope"] == scope and isinstance(result["sessions"], list)
             print("Session list (" + scope + "): PASS", flush=True)
-        snapshot = rpc("session.create", source="gui", request_id=str(uuid.uuid4()),
+        snapshot = rpc("session.create", source="gui", reasoning="low", request_id=str(uuid.uuid4()),
                        title="Hermac 连接测试 " + uuid.uuid4().hex[:8])
         session = snapshot["session_id"]
         assert snapshot["messages"] == [] and not snapshot["running"]
         print("Session create: PASS", flush=True)
+        assert snapshot["info"]["reasoning_effort"] == "low"
+        for effort in ("medium", "xhigh"):
+            rpc("session.mutate", session_id=session, request_id=str(uuid.uuid4()),
+                expected_revision=snapshot["revision"], expected_generation=snapshot["execution_generation"],
+                operation="reasoning", payload={"effort": effort})
+            snapshot = rpc("session.resume", session_id=session, omit_messages=True)
+            assert snapshot["info"]["reasoning_effort"] == effort
+        print("Session reasoning create + low/medium/xhigh policy changes (no model prompt): PASS", flush=True)
         # Synthetic 1×1 transparent PNG; never reads or captures the user's screen.
         image_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         image = rpc("image.attach_bytes", session_id=session,

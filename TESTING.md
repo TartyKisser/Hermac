@@ -1,6 +1,6 @@
 # Testing Hermac
 
-Hermac 0.6.0 has **87 Swift/XCTest unit tests** and **3 Python transport tests**. Run the ordinary unit suites first; live gateway tests are separate and opt-in.
+Hermac 0.9.1 has **135 Swift/XCTest unit tests** and **5 Python transport tests**. The optional Hermes checks below cover an isolated test database and a live gateway.
 
 ## Requirements
 
@@ -9,7 +9,7 @@ Hermac 0.6.0 has **87 Swift/XCTest unit tests** and **3 Python transport tests**
 - Python 3 for the transport suite. It uses the standard library and does not require a Hermes installation.
 - Run all commands from the repository root.
 
-## Unit tests — no model calls
+## Unit tests
 
 ```sh
 xcodebuild -project Hermac.xcodeproj -scheme Hermac \
@@ -19,11 +19,14 @@ xcodebuild -project Hermac.xcodeproj -scheme Hermac \
 python3 -m unittest discover -s Tests -p 'test_*.py' -v
 ```
 
-The Xcode test host does not start Hermes or register the application's global shortcuts. Reminder-store tests use a fake EventKit client, and context-capture tests use synthetic images and geometry; they do not capture the desktop, post scrolling events, or write system reminders. The Python transport tests use fake clients; they do not import an installed Hermes runtime or read credentials.
+The Xcode test host uses test clients with Hermes startup and global shortcut registration disabled. Reminder-store tests use a fake EventKit client, and context-capture tests use synthetic images and geometry. The Python transport tests use fake gateway clients and an injected count reader. Both suites run offline without model calls.
 
-Coverage includes:
+The suites cover the following behavior.
 
-- Transcript projection, session-source filtering, branch boundaries and streaming events.
+- Transcript projection, grouped replies and thinking, session-source filtering, logical question counts, branch boundaries and streaming events.
+- Shared question navigation, jump targets, and hover styling.
+- Native slash completion and dispatch, selection races, command history, and separate display/model text.
+- Current context usage, per-use reasoning defaults, manual session overrides, and active-session reasoning updates.
 - Translation-session creation, close/cleanup races and stale-event isolation.
 - Reminder JSON/date/timezone parsing, all-day dates, draft edits, permission/close races, duplicate confirmation, save retry, and hidden model-session cleanup.
 - Nearby-context limits, source-window matching, local image registration, pixel scrolling-event construction, restoration ordering and verification.
@@ -35,25 +38,37 @@ Coverage includes:
 
 Xcode test results are written beneath `build/DerivedData/Logs/Test/`. Build outputs and logs are ignored by Git.
 
-## Optional live gateway test — no model prompt
+## Optional Hermes conversation-count checks
 
-First configure a compatible local Hermes installation. The scripts currently expect its launcher at `~/.local/bin/hermes` and use the launcher's runtime discovery interface.
+`Tests/smoke_conversation_counts.py` has two tests that import your installed Hermes libraries and use a disposable store with synthetic conversations. Run it with a compatible Hermes Python environment and the Hermes source directory on its import path. For example, replace both placeholders with the paths for your Hermes installation and run from the Hermac repository root.
+
+```sh
+PYTHONPATH="/path/to/hermes-agent" /path/to/hermes-python Tests/smoke_conversation_counts.py
+```
+
+The tests verify that thinking and tool rows, compacted copies, and synthetic or hidden rows are excluded from extra question counts. They use a temporary `HERMES_HOME` and database and make no gateway or model calls.
+
+## Optional live gateway transport check
+
+The three gateway scripts expect a compatible Hermes launcher at `~/.local/bin/hermes`. They use its `--print-runtime-command` interface and run against the configured local deployment.
 
 ```sh
 python3 Tests/smoke_bridge.py
 ```
 
-This connects to the real local gateway, checks live/stored session-list metadata, creates and renames its own temporary test session, stages a synthetic 1×1 PNG, and cleans up its own session and image. It does **not** submit a model prompt or capture the screen. It requires access to the user's running/configured Hermes environment.
+This connects to the live local gateway, checks live/stored session listings, and uses a temporary test session and synthetic 1×1 PNG. It exercises session and attachment cleanup without a model request.
 
-## Optional real-model test — may incur provider charges
+## Optional real-model checks
 
 ```sh
 python3 Tests/smoke_translation.py
+python3 Tests/smoke_commands.py
 ```
 
-This submits the synthetic sentence `The window can be moved and resized.` to the model configured in Hermes. It checks for Chinese output, verifies the temporary translation session is hidden, and attempts to delete that session afterward. It does not read an actual selection, clipboard, screenshot or existing conversation body.
+- `smoke_translation.py` translates a synthetic English sentence, checks that the temporary session is hidden and attempts to delete it afterward.
+- `smoke_commands.py` checks the native command catalog, `/res` completion, reports and session reasoning settings. It submits one synthetic prompt in its own session to verify display/model text separation and context usage, queries the local conversation list with logical turn counts, then attempts to delete the test session.
 
-The model request follows the provider configuration and data-retention rules of the local Hermes installation. Cleanup can fail if the gateway is unavailable or the process is forcibly interrupted; do not assume an aborted smoke test cleaned itself up.
+Each script submits one model request through the configured Hermes provider. Provider charges and retention settings apply. An interrupted run or gateway error can leave a test session behind.
 
 ## Manual interface checks
 
@@ -70,7 +85,11 @@ Build and run the `Hermac` scheme on **My Mac**. Use synthetic, non-private cont
 9. To test saving, load writable lists or confirm with macOS Reminders access. Confirmation creates a real item in the chosen list: use a disposable test title and no date/time to avoid a notification, then verify the editable fields and completion indicator in Reminders. Do not confirm if you only want to test extraction.
 10. Record custom shortcuts, check a known reserved/system conflict, then restore the defaults.
 
-Real global shortcuts and independent input-method candidate windows may need physical keyboard validation; targeted automation keystrokes are not sufficient evidence.
+11. Try `/res`, Tab and Return in the main and quick-chat composers. Verify completion, the `/resume` picker and Esc dismissal. Run `/status` and check the native report. With screenshot context enabled in a synthetic test window, verify `/status` creates no screenshot.
+12. With a synthetic thread, compare the sidebar's logical count and question navigation at five and six questions. Verify a multi-stage reply uses one assistant header and that clicking a question marker jumps to its reply. Test the return-to-bottom button after scrolling up.
+13. Check context usage and the displayed reasoning setting under the composer. Switch between test sessions with different configured efforts, then verify the label follows the selected session and that changing the chat default applies on the next send. Model support determines how Hermes maps each requested effort.
+
+Use the physical keyboard when validating global shortcuts and independent input-method candidate windows.
 
 ## Reporting a failure
 

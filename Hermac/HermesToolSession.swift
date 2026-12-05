@@ -41,7 +41,8 @@ final class HermesToolSession {
         }
     }
 
-    func run(prompt: String, launcherPath: String, image: ImageAttachment? = nil) async throws -> String {
+    func run(prompt: String, launcherPath: String, image: ImageAttachment? = nil,
+             reasoningEffort: ReasoningEffort = .medium) async throws -> String {
         self.launcherPath = launcherPath
         result = nil
         partialText = ""
@@ -53,6 +54,7 @@ final class HermesToolSession {
             let created = try await client.request("session.create", params: [
                 "source": .string("tool"), "hidden": .bool(true), "toolsets": .array([]),
                 "max_turns": .number(1), "accept_hooks": .bool(false),
+                "reasoning": .string(reasoningEffort.rawValue),
                 "title": .string("Hermac Reminder \(UUID().uuidString)"), "request_id": .string(UUID().uuidString)
             ])
             guard let id = created["session_id"].stringValue else { throw CocoaError(.coderReadCorrupt) }

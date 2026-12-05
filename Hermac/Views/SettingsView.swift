@@ -5,6 +5,9 @@ struct SettingsView: View {
     @Bindable var shortcuts: GlobalShortcutController
     @Bindable var translationShortcuts: GlobalShortcutController
     @Bindable var reminderShortcuts: GlobalShortcutController
+    @AppStorage(ReasoningUseCase.chat.defaultsKey) private var chatEffort = ReasoningEffort.xhigh
+    @AppStorage(ReasoningUseCase.translation.defaultsKey) private var translationEffort = ReasoningEffort.low
+    @AppStorage(ReasoningUseCase.reminder.defaultsKey) private var reminderEffort = ReasoningEffort.medium
 
     var body: some View {
         Form {
@@ -23,6 +26,25 @@ struct SettingsView: View {
                 }
             } header: { Text("本地连接") }
             Section {
+                reasoningPicker("普通会话", selection: $chatEffort, identifier: "chatReasoningEffort")
+                reasoningPicker("快捷翻译", selection: $translationEffort, identifier: "translationReasoningEffort")
+                reasoningPicker("快捷日程创建", selection: $reminderEffort, identifier: "reminderReasoningEffort")
+                HStack {
+                    Spacer()
+                    Button("恢复默认") {
+                        ReasoningSettings().clearSessionOverrides()
+                        chatEffort = .xhigh
+                        translationEffort = .low
+                        reminderEffort = .medium
+                    }
+                    .accessibilityIdentifier("resetReasoningEfforts")
+                }
+            } header: {
+                Text("思考强度")
+            } footer: {
+                Text("普通会话包含主窗口和快捷会话，修改后从下一次请求生效。实际支持的强度取决于所用模型。")
+            }
+            Section {
                 ShortcutSettingRow(title: "呼出快捷会话", identifier: "quickChat", shortcuts: shortcuts)
                 ShortcutSettingRow(title: "翻译选中的英文", identifier: "quickTranslation", shortcuts: translationShortcuts)
                 ShortcutSettingRow(title: "从选区创建提醒事项", identifier: "quickReminder", shortcuts: reminderShortcuts)
@@ -33,12 +55,23 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .padding(12).frame(width: 600, height: 700)
+        .padding(12).frame(width: 600, height: 780)
+        .onChange(of: chatEffort) { ReasoningSettings().clearSessionOverrides() }
         .onDisappear {
             shortcuts.cancelRecording()
             translationShortcuts.cancelRecording()
             reminderShortcuts.cancelRecording()
         }
+    }
+
+    private func reasoningPicker(_ title: String, selection: Binding<ReasoningEffort>, identifier: String) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(ReasoningEffort.allCases) { effort in
+                Text(effort.title).tag(effort)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier(identifier)
     }
 }
 

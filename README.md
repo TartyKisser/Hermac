@@ -25,14 +25,18 @@ Hermes already handles the models, tools, and conversations. Hermac gives that l
 
 The name brings **Hermes + Mac** together. The app is built with native SwiftUI and AppKit, uses Apple's Liquid Glass APIs, and keeps its architecture small so more Hermes-powered tools can grow from the same foundation.
 
-**Current release: 0.6.0.** This is a source-first project: build it in Xcode. A signed, notarized installer is not included. The current app interface is in Chinese.
+**Version 0.9.1.** Build from source in Xcode. The current app interface is in Chinese.
 
 ## What you can do
 
 | Feature | How it helps |
 | --- | --- |
-| **Native chat & session management** | Stream replies, stop generation, search and rename sessions, and return to earlier conversations. The sidebar focuses on local interactive sessions and filters messaging-platform and background sessions. |
+| **Native chat & session management** | Stream replies, stop generation, search and rename sessions, and return to earlier conversations. The sidebar shows local interactive sessions and counts each question and its replies as one turn. |
 | **Readable Markdown** | Headings, tables, nested lists, quotes, links, inline code, and fenced code blocks render in both the main app and quick chat. Wide tables and code scroll horizontally. |
+| **Grouped replies & reasoning** | One assistant entry groups the text and reasoning from each question. Reasoning folds when the reply starts and can be expanded again. |
+| **Long conversation navigation** | A question navigator appears beside the transcript in both chat windows once the conversation reaches six turns. Hover for a preview, click to jump to a turn, or use the bottom arrow to return to the latest reply. |
+| **Hermes commands** | Type `/` to browse commands and get completions. Resume a session, inspect context, switch the current session's model, or run a supported Hermes skill from the composer. |
+| **Context & reasoning controls** | See the latest context usage and the current session's configured reasoning level beside the composer. Set separate reasoning defaults for chat, translation, and reminders. |
 | **Conversation branches** | Branch from a saved assistant reply into a separate session, keeping the original conversation intact. |
 | **Quick chat from anywhere** | Press **⌃⇧Space** while Hermac is running. Start with a slim input box; after sending, continue in a movable, resizable conversation window. Closing it keeps the session in the sidebar. |
 | **Quick-chat screen context** | Tick the screenshot option to attach the display containing the quick window. The quick window itself is excluded. The option starts unchecked. |
@@ -51,9 +55,9 @@ Reminder extraction gathers nearby loaded text from the source conversation or d
 | macOS | **26 or newer** |
 | Xcode | **26 or newer**; development and tests verified with Xcode 27.2 on Apple Silicon |
 | Hermes Agent | Installed and configured **on the same Mac**, with working terminal chat |
-| Hermes interfaces | A launcher supporting `--print-runtime-command`, plus the local gateway client/session APIs used by `hermac_bridge.py` |
+| Hermes interfaces | A launcher supporting `--print-runtime-command` and the `hermes-gateway-v1` local gateway APIs. Command suggestions and execution use `complete.slash` and `slash.exec`. |
 
-Hermac uses your Hermes installation's Python runtime and model configuration. Hermes, Python, and a model are not bundled in this repository. Compatibility depends on these gateway interfaces; an arbitrary older Hermes version may not provide them.
+Hermac uses your Hermes installation's Python runtime and model configuration. Available commands, models, and reasoning levels depend on the installed Hermes version and configured provider.
 
 ## Get started
 
@@ -112,10 +116,25 @@ Build outputs stay in the ignored `build/` directory.
 | **⌘N** | New conversation |
 | **⌘R** | Refresh sessions |
 | **⌘.** | Stop generation |
-| **Return** / **⇧Return** | Send / insert a newline |
-| **Esc** | Dismiss quick/translation windows or an unsaved reminder draft; input composition is handled first |
+| **Return** / **⇧Return** | Send or execute / insert a newline |
+| **↑** / **↓**, **Tab** | Browse slash suggestions and accept a completion |
+| **Esc** | Dismiss a suggestion list, quick or translation window, or unsaved reminder draft. Input composition is handled first. |
 
 Global shortcuts are active while Hermac is running. Configure all three in Settings if they overlap with your workflow. Conflict detection cannot cover every app-specific custom binding. Reminder saving runs to completion after confirmation.
+
+## Commands, context, and reasoning
+
+| Command | What it does |
+| --- | --- |
+| `/resume` / `/new` | Open the session picker or start a conversation. |
+| `/status` / `/context` / `/help` | Show the reports and help provided by Hermes. |
+| `/model <name> [--provider <provider>] [--reasoning <level>]` | Switch the model for the current session. Model changes requiring interactive confirmation are handled in the Hermes terminal. |
+| `/reasoning <level>` | Set a reasoning level for the current session. |
+| `/undo [turns]` / `/retry` | Restore a question to the composer or retry the previous text question. For images and skill calls, resend the original question or command. |
+
+Click the context indicator to see tokens used, model window capacity, and compaction count. Hermac marks estimates and shows when Hermes has yet to provide statistics.
+
+Under **Settings → Reasoning Effort (思考强度)**, the defaults are `xhigh` for chat and quick chat, `low` for translation, and `medium` for reminders. Changes apply to the next request. A `/reasoning` override stays with its session until you change the chat default. The badge shows the session setting reported by Hermes. Hermes and the provider decide how the selected level maps to the model, including requests to turn reasoning off.
 
 ## Permissions & data
 
@@ -127,7 +146,7 @@ Global shortcuts are active while Hermac is running. Configure all three in Sett
 
 Hermac connects to a local Hermes installation. **Where model processing happens depends on your Hermes provider configuration.** Messages, submitted screenshots, and selected text are passed to that configured model through Hermes. Reminder extraction also sends the source app/window title and collected context text, with a current-window image only when needed. This model processing happens **before** draft review; confirmation controls writing to Apple Reminders.
 
-Hermac does not maintain a second chat database or independently store model API keys. See [the privacy notes](docs/PRIVACY.md) for clipboard fallback, diagnostics, context collection, and temporary tool sessions.
+Hermac does not maintain a second chat database or independently store model API keys. It uses Hermes's local prompt index in read-only mode for sidebar turn counts. Reasoning preferences stay in local app settings, and commands can update the selected Hermes session. See [the privacy notes](docs/PRIVACY.md) for clipboard fallback, diagnostics, context collection, and temporary tool sessions.
 
 After rebuilding an ad hoc signed app, macOS may retain an outdated Accessibility entry. If the toggle is on but translation still requests access, quit Hermac, remove its old entry in System Settings, and add the app you actually launch. Reusing a stable development signing identity can reduce this issue.
 
@@ -140,6 +159,10 @@ Hermac/
 ├── ChatStore.swift              # Conversations, drafts and streaming state
 ├── HermacController.swift       # Main app and small-window coordination
 ├── MarkdownDocument.swift       # Native Markdown block structure
+├── AssistantResponse.swift      # Grouped assistant text and reasoning
+├── ConversationTurn.swift       # Conversation turns and navigation targets
+├── ChatStore+Commands.swift     # Slash commands and composer integration
+├── ReasoningSettings.swift       # Defaults for chat, translation, and reminders
 ├── TranslationStore.swift       # Translation prompt and session lifecycle
 ├── ReminderStore.swift          # Editable reminder draft and confirmation
 ├── HermesToolSession.swift      # Hidden model operation and session cleanup
@@ -159,11 +182,11 @@ xcodebuild -project Hermac.xcodeproj -scheme Hermac \
 python3 -m unittest discover -s Tests -v
 ```
 
-The current suite contains **87 Swift tests and 3 Python tests**. Optional gateway and model smoke tests have different data access and cost implications; see [TESTING.md](TESTING.md) before running them.
+The standard suites contain **135 Swift tests and 5 Python unit tests**. The test guide also covers the disposable local database checks and optional live Hermes smoke tests. [Testing guide](TESTING.md)
 
 ## Current scope
 
-Hermac currently supports a local Hermes instance, its configured model, screenshot attachments, English-to-Chinese translation, and confirmed creation in Apple Reminders. Remote Hermes connections, in-app model switching, arbitrary file attachments, and multi-profile management are outside the current release.
+Hermac connects to Hermes on the same Mac. It supports session-level model switching, screenshot attachments, English-to-Chinese translation, and confirmed creation in Apple Reminders. Configure providers and profiles in Hermes. Remote gateways and arbitrary file attachments are outside the current release.
 
 Selection/context reading depends on the source app's accessibility or standard-copy support. Reminder context collection is bounded and stops on source changes or active user interaction; scroll restoration is attempted and its status is shown. Branching from replies already compacted by Hermes is unavailable. Password and `sudo` interactions requested by server-side tools are not handled by the client.
 

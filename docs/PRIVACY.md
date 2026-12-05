@@ -4,15 +4,21 @@
 
 ### 内容交给谁处理
 
-Hermac 是运行在 Mac 上的本地客户端，通过本机 Hermes 的运行时和网关处理消息。**本地客户端不代表模型完全离线**：消息、提交的截图、待翻译选区及日程上下文，会交给 Hermes 配置的模型供应商；该供应商可能是本地模型，也可能是云端服务。
+Hermac 通过本机 Hermes 的运行时和网关处理消息。Hermes 将消息、提交的截图、待翻译选区和日程上下文交给当前配置的模型供应商，可能是本地模型或云端服务。
 
-Hermac 不配置或另存模型 API 密钥，不建立第二份聊天数据库，也没有独立的分析或遥测上报服务。模型配置、会话历史和已提交附件由 Hermes 管理；Hermac 的启动程序路径及三个全局快捷键保存在本机偏好设置中。Hermes 和模型供应商可能有各自的日志与保留规则。
+模型 API 密钥、模型配置、会话历史和已提交附件由 Hermes 管理。Hermac 在本机偏好中保存启动程序路径、三个全局快捷键、各用途的思考强度设置，以及会话覆盖记录中的会话标识。实际会话档位由 Hermes 保存。Hermes 和模型供应商可能有各自的日志与保留规则。
+
+### 会话历史与斜杠命令
+
+Hermac 通过网关获取已保存和活动的本机会话列表，打开会话时加载其历史。桥接程序使用 Hermes 原生的只读时间线查询会话数据库，为列表附加逻辑提问轮数。上下文用量和当前思考强度取自 Hermes 会话接口。
+
+输入以 `/` 开头的单行草稿时，Hermac 会在发送前向本机 Hermes 请求补全，包含当前草稿和适用的会话标识。执行原生命令时，命令及参数由 Hermes 处理。需要调用模型的技能或命令可能把展开后的提示词另行交给模型，界面只显示相应的简短命令记录。
 
 ### 权限只用于对应功能
 
 - **普通对话与全局快捷会话**不需要辅助功能或屏幕录制授权。
 - **快捷翻译与日程选区**需要辅助功能权限来读取其他 App 的文字。优先使用原生选区接口；无法读取时可能通过标准复制获取。读取过程中会保留原剪贴板，在能确认仍属于本次操作时恢复，避免覆盖期间产生的新复制内容。VS Code 的复制回退还会检查非空选区及字符数。
-- **快捷会话截图**仅在勾选并发送时捕获快捷窗所在显示器，排除快捷窗本身。选项每次重新呼出默认关闭，权限由 macOS 管理。
+- **快捷会话截图**在勾选且提交模型请求时捕获快捷窗所在显示器，排除快捷窗本身。只返回本地结果的命令（如 `/status`）不会触发截图。选项每次重新呼出默认关闭，权限由 macOS 管理。
 - **快捷日程的 OCR／图像回退**与快捷会话勾选截图是两条独立路径。触发日程后，如果原生上下文不足，可能自动请求屏幕录制权限并捕获来源窗口。具体过程见下文。
 - **系统提醒事项**使用 EventKit 完全访问权限；读取可写清单或确认创建时可能请求授权。当前实现读取可写清单的名称／标识，并在你确认后创建事项，不读取已有提醒事项正文。事项的存储和同步遵循所选系统清单的配置。
 
@@ -36,15 +42,21 @@ OCR 在本机执行，但识别出的文字会作为日程提取输入提交给 
 
 ### Where content goes
 
-Hermac is a local macOS client for a local Hermes runtime and gateway. **A local client does not imply an offline model.** Messages, submitted screenshots, text selected for translation, and reminder context go to the model provider configured in Hermes, which may be local or cloud-hosted.
+Hermac connects to the local Hermes runtime and gateway. Hermes sends messages, submitted screenshots, text selected for translation, and reminder context to the configured model provider, which may be local or cloud-hosted.
 
-Hermac does not separately store model API keys, maintain a second chat database, or operate its own analytics/telemetry endpoint. Hermes owns model configuration, history and submitted attachments. Hermac stores its launcher path and three global shortcuts in local preferences. Hermes and the provider have their own logging and retention behavior.
+Hermes manages model credentials, model configuration, conversation history, and submitted attachments. Hermac stores its launcher path, three global shortcuts, per-use reasoning preferences, and session identifiers for reasoning overrides in local preferences. Hermes stores the active reasoning setting for each session. Hermes and the model provider may have their own logging and retention policies.
+
+### Conversation history and slash commands
+
+Hermac obtains stored and live local session listings from the gateway and loads history when a conversation opens. The bridge queries the Hermes session database through its native read-only timeline API to add logical question counts to the list. Context usage and active reasoning settings come from Hermes session APIs.
+
+While you type a single-line draft beginning with `/`, Hermac sends the draft text and, when applicable, a session identifier to local Hermes for autocomplete before submission. Hermes processes native commands and their arguments. A command or skill that calls the model may send an expanded prompt while the conversation shows a short command entry.
 
 ### Feature-specific access
 
 - Ordinary chat and global quick chat do not require Accessibility or Screen Recording permission.
 - Translation and reminder selection use Accessibility. They prefer native selection APIs and may use standard Copy as a fallback. Clipboard contents are restored only when the operation can still safely claim them; newer user copies are not overwritten. The VS Code fallback also checks a nonempty selection and character count.
-- Quick-chat screenshot context captures the quick panel's display only when the option is selected and a message is sent, excluding the panel itself. It is off by default whenever the panel is reopened.
+- Quick-chat screenshot context captures the quick panel's display when the option is selected and a model request is submitted, excluding the panel itself. Commands that only return local results, such as `/status`, skip screen capture. The option is off by default whenever the panel is reopened.
 - Reminder OCR/image fallback is separate from that checkbox. After you trigger reminder extraction, insufficient native context can lead to a Screen Recording permission request and source-window capture.
 - Apple Reminders uses EventKit full-access permission, requested when loading writable lists or confirming creation. The current implementation reads writable-list names/identifiers and creates an item after confirmation; it does not read existing reminder bodies. Storage and synchronization follow the selected system list's configuration.
 

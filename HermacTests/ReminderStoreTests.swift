@@ -5,6 +5,27 @@ import XCTest
 final class ReminderStoreTests: XCTestCase {
     private let reply = #"{"title":"评审方案","notes":"带上文档","location":"会议室A","date":"2026-11-11","time":"15:00","priority":5}"#
 
+    func testReminderUsesItsOwnDefaultAndReadsNewEffortForNextExtraction() async {
+        let suite = "HermacReminderReasoning.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = ReasoningSettings(defaults: defaults)
+        settings.set(.low, for: .translation)
+        settings.set(.ultra, for: .chat)
+        let client = ModelClient()
+        client.reply = reply
+        let store = ReminderStore(tool: HermesToolSession(client: client), reminders: ReminderClient(), reasoningSettings: settings)
+        store.begin(selectedText: "test", context: "", appName: "Test", launcherPath: "/test/hermes")
+        await store.waitForPendingOperation()
+        settings.set(.low, for: .reminder)
+        store.begin(selectedText: "test again", context: "", appName: "Test", launcherPath: "/test/hermes")
+        await store.waitForPendingOperation()
+        XCTAssertEqual(client.calls.filter { $0.0 == "session.create" }.map { $0.1["reasoning"] },
+                       [.string("medium"), .string("low")])
+        XCTAssertFalse(client.calls.contains { $0.0 == "config.set" })
+        await store.shutdown()
+    }
+
     func testExtractionIsHiddenAndDeletesBeforeReviewWithoutCreatingReminder() async {
         let client = ModelClient()
         client.reply = reply

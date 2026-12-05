@@ -12,6 +12,95 @@ final class ChatStoreTests: XCTestCase {
         HermesEvent(type: type, sessionID: session, payload: .object(payload), executionGeneration: generation, sequence: nil)
     }
 
+    func testReasoningStreamsExpandedThenAnswerFoldsItWithoutLosingContent() {
+        let store = ChatStore()
+        store.selectedID = "alpha"
+        store.receive(event("message.start"))
+        store.receive(event("reasoning.delta", payload: ["text": .string("先分析")]))
+        store.receive(event("reasoning.delta", payload: ["text": .string("这个问题。")]))
+
+        XCTAssertEqual(store.messages.count, 1)
+        XCTAssertEqual(store.messages[0].reasoning, "先分析这个问题。")
+        XCTAssertTrue(store.messages[0].isThinking)
+        XCTAssertTrue(store.messages[0].text.isEmpty)
+        let answerID = store.messages[0].id
+
+        store.receive(event("message.delta", payload: ["text": .string("答案")]))
+        XCTAssertEqual(store.messages[0].id, answerID)
+        XCTAssertFalse(store.messages[0].isThinking)
+        store.receive(event("message.delta", payload: ["text": .string("如下。")]))
+        XCTAssertEqual(store.messages[0].text, "答案如下。")
+        XCTAssertEqual(store.messages[0].reasoning, "先分析这个问题。")
+        XCTAssertFalse(store.messages[0].isThinking)
+    }
+
+    func testAssistantPreviewIsIgnoredAndUnstreamedAnswerUsesReasoningRow() {
+        let store = ChatStore()
+        store.selectedID = "alpha"
+        store.receive(event("message.start"))
+        store.receive(event("reasoning.delta", payload: ["text": .string("完整思考内容。")]))
+        store.receive(event("reasoning.available", payload: ["text": .string("完整思考")]))
+        store.receive(event("message.interim", payload: ["text": .string("正式答复。"), "already_streamed": .bool(false)]))
+
+        XCTAssertEqual(store.messages.count, 1)
+        XCTAssertEqual(store.messages[0].reasoning, "完整思考内容。")
+        XCTAssertEqual(store.messages[0].text, "正式答复。")
+        XCTAssertFalse(store.messages[0].isThinking)
+    }
+
+    func testAssistantContentPreviewDoesNotBecomeThinking() {
+        let store = ChatStore()
+        store.selectedID = "alpha"
+        store.receive(event("message.start"))
+        // Hermes emits reasoning.available from assistant content, including ordinary answers.
+        store.receive(event("reasoning.available", payload: ["text": .string("这是答案的开头")]))
+        XCTAssertTrue(store.messages.isEmpty)
+        store.receive(event("message.delta", payload: ["text": .string("这是答案的开头，后面还有内容。")]))
+        XCTAssertEqual(store.messages.count, 1)
+        XCTAssertTrue(store.messages[0].reasoning.isEmpty)
+        XCTAssertFalse(store.messages[0].isThinking)
+    }
+
+    func testFinalAnswerCollapsesEarlierThinkingAcrossToolBoundary() {
+        let store = ChatStore()
+        store.selectedID = "alpha"
+        store.receive(event("message.start"))
+        store.receive(event("reasoning.delta", payload: ["text": .string("需要查询。")]))
+        store.receive(event("tool.start", payload: ["name": .string("search")]))
+        store.receive(event("tool.complete"))
+        store.receive(event("reasoning.delta", payload: ["text": .string("查到了。")]))
+        XCTAssertTrue(store.messages.allSatisfy(\.isThinking))
+        store.receive(event("message.delta", payload: ["text": .string("结果如下。")]))
+
+        XCTAssertEqual(store.messages.map(\.reasoning), ["需要查询。", "查到了。"])
+        XCTAssertTrue(store.messages.allSatisfy { !$0.isThinking })
+        XCTAssertEqual(store.messages.last?.text, "结果如下。")
+    }
+
+    func testLateReasoningAndOtherSessionCannotChangeCurrentAnswer() {
+        let store = ChatStore()
+        store.selectedID = "alpha"
+        store.receive(event("message.start", generation: 4))
+        store.receive(event("reasoning.delta", generation: 4, payload: ["text": .string("当前思考")]))
+        store.receive(event("reasoning.delta", generation: 3, payload: ["text": .string("旧思考")]))
+        store.receive(event("reasoning.delta", session: "beta", generation: 4, payload: ["text": .string("其他会话")]))
+
+        XCTAssertEqual(store.messages.map(\.reasoning), ["当前思考"])
+    }
+
+    func testSessionEffortIgnoresUnrelatedAndStaleUpdates() {
+        let store = ChatStore()
+        store.selectedID = "alpha"
+        store.receive(event("session.info", generation: 4, payload: ["reasoning_effort": .string("high")]))
+        store.receive(event("session.info", generation: 4, payload: ["running": .bool(true)]))
+        store.receive(event("session.info", generation: 3, payload: ["reasoning_effort": .string("max")]))
+        store.receive(event("session.info", session: "beta", generation: 5, payload: ["reasoning_effort": .string("low")]))
+        XCTAssertEqual(store.sessionReasoningEffort, "high")
+
+        store.newConversation()
+        XCTAssertNil(store.sessionReasoningEffort)
+    }
+
     func testStreamingSegmentsKeepInterimAndReplaceFinalTail() {
         let store = ChatStore()
         store.selectedID = "alpha"

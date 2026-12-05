@@ -21,14 +21,16 @@ final class TranslationStore {
     var needsAccessibilityPermission = false
     @ObservationIgnored var onCleanupFailure: ((String) -> Void)?
     @ObservationIgnored private let client: any TranslationClient
+    @ObservationIgnored private let reasoningSettings: ReasoningSettings
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var sessionID: String?
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var sessionRevision = -1
     @ObservationIgnored private var launcherPath = HermesService.defaultLauncherPath
 
-    init(client: any TranslationClient = HermesService()) {
+    init(client: any TranslationClient = HermesService(), reasoningSettings: ReasoningSettings = ReasoningSettings()) {
         self.client = client
+        self.reasoningSettings = reasoningSettings
         client.onEvent = { [weak self] in self?.receive($0) }
     }
 
@@ -53,6 +55,7 @@ final class TranslationStore {
     func translate(_ text: String, launcherPath: String) {
         revision += 1
         let current = revision
+        let effort = reasoningSettings.effort(for: .translation)
         self.launcherPath = launcherPath
         sourceText = text
         result = ""
@@ -67,7 +70,9 @@ final class TranslationStore {
                 guard current == revision else { return }
                 if !client.isConnected { try await client.connect(launcherPath: launcherPath) }
                 guard current == revision else { return }
-                let created = try await client.request("session.create", params: Self.createParameters)
+                var parameters = Self.createParameters
+                parameters["reasoning"] = .string(effort.rawValue)
+                let created = try await client.request("session.create", params: parameters)
                 guard let id = created["session_id"].stringValue else { throw CocoaError(.coderReadCorrupt) }
                 sessionID = id
                 sessionRevision = current

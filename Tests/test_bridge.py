@@ -31,6 +31,44 @@ class FakeClient:
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_combined_conversation_list_counts_each_local_session_once(self):
+        class ListingClient(FakeClient):
+            async def rpc(self, method, **params):
+                self.calls.append((method, params))
+                if params["scope"] == "stored":
+                    return {"sessions": [
+                        {"id": "alpha", "source": "gui", "message_count": 88, "started_at": 10},
+                        {"session_id": "qq", "source": "qq", "message_count": 30},
+                        {"session_id": "tool", "source": "tool", "hidden": True},
+                        {"session_id": "hidden", "source": "gui", "hidden": True}]}
+                return {"sessions": [
+                    {"session_id": "alpha", "source": "gui", "message_count": 90, "started_at": 10, "running": True},
+                    {"session_id": "beta", "source": "cli", "message_count": 2, "started_at": 20}]}
+
+        requests = []
+        def count_reader(rows):
+            requests.append([row["session_id"] for row in rows])
+            return {"alpha": 4, "beta": 1}
+
+        client = ListingClient()
+        result = await bridge.list_conversations(client, count_reader=count_reader)
+        self.assertEqual(requests, [["beta", "alpha"]])
+        self.assertEqual([row["turn_count"] for row in result["sessions"]], [1, 4])
+        self.assertTrue(result["sessions"][1]["running"])
+        self.assertEqual(len(client.calls), 2)
+
+    async def test_unavailable_turn_count_never_reuses_raw_message_count(self):
+        class ListingClient(FakeClient):
+            async def rpc(self, method, **params):
+                return {"sessions": [{"session_id": "alpha", "source": "gui", "message_count": 90}]}
+
+        def unavailable(_):
+            raise OSError("unavailable")
+
+        result = await bridge.list_conversations(ListingClient(), count_reader=unavailable)
+        self.assertEqual(len(result["sessions"]), 1)
+        self.assertNotIn("turn_count", result["sessions"][0])
+
     async def test_preserves_request_identity_and_unicode_payload(self):
         client, output = FakeClient(), []
         await bridge.forward_request(client, {

@@ -113,6 +113,7 @@ final class QuickChatPanelController: NSObject, NSWindowDelegate {
 
     private func send() {
         guard store.canSend, !presentation.isSending else { return }
+        if ParsedSlashCommand(store.draft) != nil { expand() }
         presentation.isSending = true
         Task { [weak self] in
             guard let self else { return }
@@ -140,6 +141,7 @@ final class QuickChatPanelController: NSObject, NSWindowDelegate {
         let visible = screen.visibleFrame
         let contentHeight: CGFloat = presentation.isExpanded ? 500
             : max(44, min(180, presentation.composerHeight)) + 40 + (store.errorMessage == nil ? 0 : 48)
+                + SlashSuggestionsView.height(for: store.slashCompletions.count)
         let height = panel.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 640, height: contentHeight)).height
         let width = centerOnScreen ? min(640, visible.width - 40) : panel.frame.width
         let keepExpandedFrame = !centerOnScreen && presentation.isExpanded && panel.frame.height >= 360
@@ -199,6 +201,7 @@ final class QuickChatPanelController: NSObject, NSWindowDelegate {
                 if event.type == .keyDown, event.keyCode == 53, self.panel.isKeyWindow {
                     // Let the input method dismiss its composition before the panel.
                     if let editor = self.panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+                    if self.store.handleCompletionKey(53) { return true }
                     self.hide()
                     return true
                 }

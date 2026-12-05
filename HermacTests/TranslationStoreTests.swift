@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class TranslationStoreTests: XCTestCase {
+    func testTranslationUsesItsOwnDefaultAndReadsNewEffortForNextRequest() async {
+        let suite = "HermacTranslationReasoning.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = ReasoningSettings(defaults: defaults)
+        settings.set(.ultra, for: .chat)
+        settings.set(.none, for: .reminder)
+        let client = Client()
+        let store = TranslationStore(client: client, reasoningSettings: settings)
+        store.translate("First.", launcherPath: "/test/hermes")
+        await store.waitForPendingOperation()
+        settings.set(.high, for: .translation)
+        store.translate("Second.", launcherPath: "/test/hermes")
+        await store.waitForPendingOperation()
+        XCTAssertEqual(client.calls.filter { $0.0 == "session.create" }.map { $0.1["reasoning"] },
+                       [.string("low"), .string("high")])
+        XCTAssertFalse(client.calls.contains { $0.0 == "config.set" })
+        await store.shutdown()
+    }
+
     func testHiddenToolFreeSessionStreamsResultAndDeletesOnClose() async {
         let client = Client()
         let store = TranslationStore(client: client)

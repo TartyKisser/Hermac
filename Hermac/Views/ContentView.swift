@@ -5,8 +5,6 @@ struct ContentView: View {
     @State private var renameTarget: Conversation?
     @State private var deleteTarget: Conversation?
     @State private var renameText = ""
-    @State private var scrollPinned = true
-    @State private var isUserScrolling = false
 
     var body: some View {
         NavigationSplitView {
@@ -59,8 +57,10 @@ struct ContentView: View {
                                 Text(conversation.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                                 HStack(spacing: 5) {
                                     Text(conversation.startedAt, format: .dateTime.month().day())
-                                    Text("·")
-                                    Text("\(conversation.messageCount) 条消息")
+                                    if let count = conversation.turnCount {
+                                        Text("·")
+                                        Text("\(count) 条消息")
+                                    }
                                     Spacer(minLength: 0)
                                     if conversation.isRunning {
                                         Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(.green)
@@ -214,37 +214,7 @@ struct ContentView: View {
     }
 
     private var transcript: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 28) {
-                    ForEach(store.messages) { message in
-                        MessageView(message: message,
-                                    canBranch: message.canBranch && store.connection == .connected
-                                        && !store.isRunning && !store.isSubmitting && !store.isBranching) {
-                            Task { await store.branch(after: message) }
-                        }
-                    }
-                    Color.clear.frame(height: 1).id("bottom")
-                }
-                .frame(maxWidth: 730)
-                .padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 12)
-                .frame(maxWidth: .infinity)
-            }
-            .defaultScrollAnchor(.bottom)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.contentOffset.y - geometry.containerSize.height < 100
-            } action: { _, pinned in
-                if isUserScrolling { scrollPinned = pinned }
-            }
-            .onScrollPhaseChange { _, phase in
-                isUserScrolling = phase == .interacting || phase == .decelerating
-            }
-            .onChange(of: store.messages.last?.text) {
-                if store.messages.last?.role == "user" { scrollPinned = true }
-                if scrollPinned { proxy.scrollTo("bottom", anchor: .bottom) }
-            }
-            .onChange(of: store.selectedID) { scrollPinned = true }
-        }
+        ChatTranscriptView(store: store)
     }
 
     private func errorBanner(_ error: String) -> some View {

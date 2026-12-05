@@ -23,6 +23,9 @@ struct QuickChatView: View {
         .onChange(of: store.title) { updateLayout() }
         .onChange(of: store.errorMessage) { updateLayout() }
         .onChange(of: presentation.composerHeight) { updateLayout() }
+        .onChange(of: store.slashCompletions.count) { updateLayout() }
+        .task(id: store.completionQuery) { await store.updateCompletions() }
+        .sheet(item: $store.commandPresentation) { ChatCommandSheet(store: store, presentation: $0) }
     }
 
     private var content: some View {
@@ -51,23 +54,7 @@ struct QuickChatView: View {
     }
 
     private var transcript: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    ForEach(store.messages) { message in
-                        MessageView(message: message,
-                                    canBranch: message.canBranch && store.connection == .connected
-                                        && !store.isRunning && !store.isSubmitting && !store.isBranching) {
-                            Task { await store.branch(after: message) }
-                        }
-                    }
-                    Color.clear.frame(height: 1).id("bottom")
-                }
-                .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 8)
-            }
-            .defaultScrollAnchor(.bottom)
-            .onChange(of: store.messages.last?.text) { proxy.scrollTo("bottom", anchor: .bottom) }
-        }
+        ChatTranscriptView(store: store, compact: true)
     }
 
     @ViewBuilder
@@ -83,6 +70,8 @@ struct QuickChatView: View {
 
     private var composerContent: some View {
         VStack(spacing: 7) {
+            if !store.slashCompletions.isEmpty { SlashSuggestionsView(store: store) }
+            CommandNoticeView(store: store)
             if store.isRunning {
                 HStack(spacing: 6) {
                     HermacMark(isAnimating: true).frame(width: 20, height: 20)
@@ -102,7 +91,7 @@ struct QuickChatView: View {
                     ComposerEditor(text: Binding(get: { store.draft }, set: { store.draft = $0 }),
                                    height: $presentation.composerHeight,
                                    enabled: !presentation.isSending,
-                                   focusToken: store.composerFocus, submit: send)
+                                   focusToken: store.composerFocus, commandKey: store.handleCompletionKey, submit: send)
                         .frame(height: min(180, presentation.composerHeight))
                         .accessibilityIdentifier("quickChatComposer")
                 }
@@ -125,6 +114,16 @@ struct QuickChatView: View {
                         .help("发送消息（Return）").accessibilityLabel("发送消息")
                         .accessibilityIdentifier("sendQuickChat")
                 }
+            }
+            if presentation.isExpanded {
+                HStack(spacing: 12) {
+                    ContextUsageView(usage: store.contextUsage)
+                    if store.selectedID != nil {
+                        SessionReasoningView(effort: store.sessionReasoningEffort)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 5)
             }
         }
     }

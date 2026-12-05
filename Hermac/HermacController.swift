@@ -217,7 +217,7 @@ final class HermacController {
         defer {
             if let image { try? FileManager.default.removeItem(at: image) }
         }
-        do {
+        return await quickStore.send(prepareImages: {
             if includingScreenshot {
                 guard let screen = panel.screen,
                       let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
@@ -227,11 +227,8 @@ final class HermacController {
                     displayID: number.uint32Value, excludingWindowID: CGWindowID(panel.windowNumber)
                 )
             }
-            return await quickStore.send(images: image.map { [$0] } ?? [])
-        } catch {
-            quickStore.errorMessage = error.localizedDescription
-            return false
-        }
+            return image.map { [$0] } ?? []
+        })
     }
 
     private func refreshMainConversations() {

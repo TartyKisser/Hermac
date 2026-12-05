@@ -36,27 +36,7 @@ struct MessageView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Label {
-                    Text("Hermes")
-                } icon: {
-                    HermacMark()
-                        .frame(width: 16, height: 16)
-                        .accessibilityHidden(true)
-                }
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                MessageBody(text: message.text)
-                HStack(spacing: 14) {
-                    CopyButton(text: message.text)
-                    Button("分支", systemImage: "arrow.triangle.branch") { branch() }
-                        .font(.caption).buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .disabled(!canBranch)
-                        .help(message.isArchived ? "这条回复已被 Hermes 压缩归档，无法从此处创建分支"
-                              : canBranch ? "从这条回复创建独立会话" : "会话空闲且回复保存后可创建分支")
-                        .accessibilityIdentifier("branch-\(message.id)")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            AssistantResponseView(response: AssistantResponse(message), canBranch: canBranch) { _ in branch() }
         }
     }
 }

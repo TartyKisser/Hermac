@@ -7,6 +7,8 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if !store.slashCompletions.isEmpty { SlashSuggestionsView(store: store) }
+            CommandNoticeView(store: store)
             if store.isRunning {
                 HStack(spacing: 7) {
                     HermacMark(isAnimating: true)
@@ -24,7 +26,8 @@ struct ComposerView: View {
                     }
                     ComposerEditor(text: Binding(get: { store.draft }, set: { store.draft = $0 }), height: $editorHeight,
                                    enabled: store.connection == .connected && !store.isLoading,
-                                   focusToken: store.composerFocus, submit: { Task { await store.send() } })
+                                   focusToken: store.composerFocus, commandKey: store.handleCompletionKey,
+                                   submit: { Task { await store.send() } })
                         .frame(height: editorHeight)
                         .accessibilityIdentifier("messageComposer")
                 }
@@ -43,13 +46,18 @@ struct ComposerView: View {
             }
             .padding(14)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            HStack {
-                Text("本地 Hermes · 现有模型与工具")
+            HStack(spacing: 12) {
+                ContextUsageView(usage: store.contextUsage)
+                if store.selectedID != nil {
+                    SessionReasoningView(effort: store.sessionReasoningEffort)
+                }
                 Spacer()
                 Text("Return 发送 · ⇧Return 换行")
             }
             .font(.system(size: 10)).foregroundStyle(.tertiary).padding(.horizontal, 10)
         }
+        .task(id: store.completionQuery) { await store.updateCompletions() }
+        .sheet(item: $store.commandPresentation) { ChatCommandSheet(store: store, presentation: $0) }
     }
 }
 
@@ -59,6 +67,7 @@ struct ComposerEditor: NSViewRepresentable {
     @Binding var height: CGFloat
     let enabled: Bool
     var focusToken: Int = 0
+    var commandKey: ((UInt16) -> Bool)? = nil
     let submit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -67,6 +76,7 @@ struct ComposerEditor: NSViewRepresentable {
         let editor = SubmitTextView()
         editor.delegate = context.coordinator
         editor.submit = submit
+        editor.commandKey = commandKey
         editor.isRichText = false
         editor.drawsBackground = false
         editor.font = .systemFont(ofSize: 14)
@@ -91,6 +101,7 @@ struct ComposerEditor: NSViewRepresentable {
         context.coordinator.parent = self
         guard let editor = scroll.documentView as? SubmitTextView else { return }
         editor.submit = submit
+        editor.commandKey = commandKey
         editor.isEditable = enabled
         editor.synchronizeText(text)
         context.coordinator.measure(editor)
@@ -128,6 +139,7 @@ struct ComposerEditor: NSViewRepresentable {
 
 final class SubmitTextView: NSTextView {
     var submit: (() -> Void)?
+    var commandKey: ((UInt16) -> Bool)?
 
     func synchronizeText(_ text: String) {
         // Setting string during preedit cancels the input method's conversion.
@@ -136,6 +148,8 @@ final class SubmitTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if !hasMarkedText(), event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           commandKey?(event.keyCode) == true { return }
         if event.keyCode == 36, !event.modifierFlags.contains(.shift), !hasMarkedText() {
             submit?()
         } else { super.keyDown(with: event) }

@@ -9,6 +9,7 @@ import os
 import sys
 
 RPC_OUTPUT = sys.stdout
+LOCAL_CONVERSATION_SOURCES = {"cli", "tui", "gui", "desktop", "local"}
 
 
 def write_frame(frame):
@@ -21,6 +22,46 @@ def error_frame(request_id, message, code=-32000):
             "error": {"code": code, "message": message}}
 
 
+def read_turn_counts(sessions):
+    """Use Hermes's read-only prompt index, including its display deduplication."""
+    from hermes_state import SessionDB
+    from hermes_state_timeline import get_session_timeline
+
+    db = SessionDB(read_only=True)
+    try:
+        return {
+            row["session_id"]: get_session_timeline(
+                db, db.resolve_resume_session_id(row["session_id"]), limit=1)["pagination"]["total"]
+            for row in sessions
+        }
+    finally:
+        db.close()
+
+
+async def list_conversations(client, limit=200, count_reader=read_turn_counts):
+    stored, live = await asyncio.gather(*(
+        client.rpc("session.list", _timeout=120, scope=scope, limit=limit)
+        for scope in ("stored", "live")))
+    rows = {}
+    for row in stored.get("sessions", []) + live.get("sessions", []):
+        sid = row.get("session_id") or row.get("id")
+        if (sid and row.get("source") in LOCAL_CONVERSATION_SOURCES
+                and not row.get("hidden") and not row.get("archived")):
+            rows[sid] = {**row, "session_id": sid}
+    sessions = sorted(rows.values(), key=lambda row: row.get("started_at") or 0, reverse=True)[:limit]
+    if sessions:
+        try:
+            counts = await asyncio.to_thread(count_reader, sessions)
+        except Exception as exc:
+            # Counts are optional metadata. A read failure must not hide the conversation list.
+            print(f"Hermac turn counts unavailable: {type(exc).__name__}", file=sys.stderr)
+        else:
+            for row in sessions:
+                if row["session_id"] in counts:
+                    row["turn_count"] = counts[row["session_id"]]
+    return {"sessions": sessions}
+
+
 async def forward_request(client, frame, emit=write_frame):
     """Preserve the native caller's id; the installed client owns wire correlation."""
     if "method" not in frame:
@@ -28,8 +69,11 @@ async def forward_request(client, frame, emit=write_frame):
         return
     request_id = frame.get("id")
     try:
-        result = await client.rpc(frame["method"], _timeout=120,
-                                  **frame.get("params", {}))
+        if frame["method"] == "hermac.conversations":
+            result = await list_conversations(client, **frame.get("params", {}))
+        else:
+            result = await client.rpc(frame["method"], _timeout=120,
+                                     **frame.get("params", {}))
         emit({"jsonrpc": "2.0", "id": request_id, "result": result})
     except Exception as exc:
         code = getattr(exc, "code", None) or -32000

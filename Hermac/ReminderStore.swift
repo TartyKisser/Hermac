@@ -13,13 +13,16 @@ final class ReminderStore {
     private(set) var createdIdentifier: String?
     @ObservationIgnored var onCleanupFailure: ((String) -> Void)?
     @ObservationIgnored private let tool: HermesToolSession
+    @ObservationIgnored private let reasoningSettings: ReasoningSettings
     @ObservationIgnored private let reminders: any RemindersClient
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
 
-    init(tool: HermesToolSession = HermesToolSession(), reminders: any RemindersClient = RemindersService()) {
+    init(tool: HermesToolSession = HermesToolSession(), reminders: any RemindersClient = RemindersService(),
+         reasoningSettings: ReasoningSettings = ReasoningSettings()) {
         self.tool = tool
         self.reminders = reminders
+        self.reasoningSettings = reasoningSettings
         tool.onCleanupFailure = { [weak self] in self?.onCleanupFailure?("无法清理临时日程会话：\($0)") }
     }
 
@@ -50,6 +53,7 @@ final class ReminderStore {
         guard phase != .saving else { return }
         revision += 1
         let current = revision
+        let effort = reasoningSettings.effort(for: .reminder)
         tool.cancel()
         phase = .extracting
         draft = ReminderDraft()
@@ -65,7 +69,7 @@ final class ReminderStore {
             guard current == revision else { return }
             do {
                 let result = try await tool.run(prompt: Self.prompt(selectedText: selectedText, context: context, appName: appName),
-                                                launcherPath: launcherPath, image: image)
+                                                launcherPath: launcherPath, image: image, reasoningEffort: effort)
                 guard current == revision else { return }
                 draft = try ReminderDraft.parse(result)
                 if reminders.hasAccess { lists = reminders.availableLists() }

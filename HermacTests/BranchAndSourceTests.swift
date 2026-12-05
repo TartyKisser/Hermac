@@ -2,6 +2,13 @@ import XCTest
 @testable import Hermac
 
 final class BranchAndSourceTests: XCTestCase {
+    func testSidebarCountUsesQuestionRoundsAndNeverTheRawHermesRowCount() {
+        let counted = Conversation(.object(["turn_count": .number(4), "message_count": .number(88)]))
+        XCTAssertEqual(counted.turnCount, 4)
+        let unavailable = Conversation(.object(["message_count": .number(88)]))
+        XCTAssertNil(unavailable.turnCount)
+    }
+
     func testOnlyInteractiveLocalSourcesAreListed() {
         for source in ["cli", "tui", "gui", "desktop", "local"] {
             XCTAssertTrue(Conversation(.object(["source": .string(source)])).isLocalConversation, source)
